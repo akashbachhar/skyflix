@@ -1,14 +1,15 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { hueFor } from "@/lib/format";
 
 /**
  * Landscape artwork with a generated fallback, so titles without
  * artwork (or broken links) still look intentional.
  *
- * A middle-of-the-film still (`?v=mid`) can take a few seconds the first time it is
- * made, so Drive's quick thumbnail is shown first and the still replaces it once loaded.
+ * A middle-of-the-film still (`?v=mid`) is asked for straight away. Once made it is
+ * stored and arrives at once; the very first time it can take a while, so Drive's quick
+ * thumbnail fills in until it arrives.
  */
 export default function Artwork({
   id,
@@ -25,25 +26,33 @@ export default function Artwork({
 }) {
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const [ready, setReady] = useState<string | null>(null); // the still that has finished loading
-  const asked = useRef<string | null>(null);
+  const [slow, setSlow] = useState<string | null>(null); // the still that is taking a while
   const quick = src?.includes("v=mid") ? src.replace("v=mid", "v=drive") : undefined;
+  const waiting = !!quick && ready !== src && slow !== src && failedSrc !== quick;
   const shown = !quick || ready === src || failedSrc === quick ? src : quick;
   const failed = !src || failedSrc === shown;
   const hue = hueFor(id);
 
-  // once the quick picture is on screen, fetch the real still and swap it in
-  const upgrade = () => {
-    if (!quick || !src || asked.current === src) return;
-    asked.current = src;
-    const want = src;
+  // fetch the real still right away; the quick picture shows only until it arrives
+  useEffect(() => {
+    if (!quick || !src) return;
+    let live = true;
     const img = new Image();
-    img.onload = () => setReady(want);
-    img.src = want;
-  };
+    img.onload = () => live && setReady(src);
+    img.onerror = () => live && setSlow(src);
+    img.src = src;
+    // a stored still arrives almost at once; only show the stand-in if it doesn't
+    const timer = setTimeout(() => live && setSlow(src), 800);
+    return () => {
+      live = false;
+      img.onload = img.onerror = null;
+      clearTimeout(timer);
+    };
+  }, [quick, src]);
 
   return (
     <div className={`artwork ${className ?? ""}`}>
-      {failed ? (
+      {waiting ? null : failed ? (
         <div
           className="artwork-fallback"
           style={{
@@ -62,7 +71,6 @@ export default function Artwork({
           loading={eager ? "eager" : "lazy"}
           decoding="async"
           draggable={false}
-          onLoad={shown === quick ? upgrade : undefined}
           onError={() => setFailedSrc(shown ?? null)}
         />
       )}

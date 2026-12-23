@@ -383,8 +383,9 @@ kbd {
     transition: opacity 0.25s 0.4s, visibility 0s 0.35s;
   }
   .card:hover .card-name, .card:focus-visible .card-name { font-size: clamp(0.9rem, 1.2vw, 1.25rem); }
+  /* cards at the ends grow inward, so they never slide past the edge (a lone card grows to the right) */
   .row-track > .card:first-child { transform-origin: left center; }
-  .row-track > .card:last-child { transform-origin: right center; }
+  .row-track > .card:last-child:not(:first-child) { transform-origin: right center; }
 }
 
 /* grids (search, my list) */

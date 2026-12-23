@@ -2,6 +2,8 @@ import { spawn } from "node:child_process";
 import { getAccessToken } from "../google/auth";
 import { getFile } from "../google/drive";
 import { ffmpegPath } from "./transcode";
+import { waitUntil } from "@vercel/functions";
+import { shared } from "../shared-cache";
 
 /**
  * Picks a still for a video from the middle of the file (not the opening seconds,
@@ -72,32 +74,37 @@ async function queued<T>(job: () => Promise<T>): Promise<T> {
   }
 }
 
-/* stills already made, by file (each is ~50–200 KB) */
+/* stills already made, by file (each is ~30–60 KB): in memory here, and in the shared
+   cache so every server instance (and every new deployment) reuses them */
 const stills = new Map<string, Promise<Uint8Array<ArrayBuffer> | null>>();
+const STILL_TTL = 365 * 86_400;
 
-/** The still for a video file: made once, then kept in memory. */
+/** The still for a video file: made once, then kept. */
 export function getStill(id: string): Promise<Uint8Array<ArrayBuffer> | null> {
   let p = stills.get(id);
   if (!p) {
-    p = (async () => {
+    p = shared(`still:v2:${id}`, STILL_TTL, async () => {
       const meta = (await getFile(id, "videoMediaMetadata")) as { videoMediaMetadata?: { durationMillis?: string } };
       const ms = Number(meta.videoMediaMetadata?.durationMillis);
       const frame = await middleFrame(id, ms > 0 ? ms / 1000 : undefined);
-      if (!frame) return null;
+      if (!frame) throw new Error("no frame"); // not stored: tried again next time
       const out = new Uint8Array(new ArrayBuffer(frame.length));
       out.set(frame);
       return out;
-    })();
+    }).catch(() => null);
     stills.set(id, p);
-    p.then((v) => v ?? stills.delete(id), () => stills.delete(id)); // retry failures next time
+    p.then((v) => v ?? stills.delete(id));
     if (stills.size > 300) stills.delete(stills.keys().next().value!);
   }
   return p;
 }
 
-/** Starts making stills in the background (e.g. right after the library is read). */
+/** Makes any missing stills in the background (e.g. right after the library is read). */
 export function warmStills(ids: string[]) {
-  // on Vercel each server instance is short-lived, and the CDN keeps finished stills instead
-  if (process.env.VERCEL) return;
-  for (const id of ids) getStill(id).catch(() => {});
+  const work = Promise.all(ids.map((id) => getStill(id))).catch(() => {});
+  try {
+    waitUntil(work); // on Vercel, keep the instance alive until they're done
+  } catch {
+    /* outside a request: nothing to keep alive */
+  }
 }

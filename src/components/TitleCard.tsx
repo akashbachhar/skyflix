@@ -9,6 +9,28 @@ import { useApp } from "./AppProvider";
 import Artwork from "./Artwork";
 import { ChevronDownIcon, PlayIcon } from "./icons";
 
+const HOVER_SCALE = 1.32; // keep in step with .card:hover in globals.css
+
+/**
+ * A hovered card grows from its centre, unless that would push it past the edge of
+ * its row or grid (inside the page margins, and on screen): then it grows inward.
+ */
+function growInward(e: React.SyntheticEvent<HTMLElement>) {
+  const card = e.currentTarget;
+  const r = card.getBoundingClientRect();
+  const box = card.parentElement;
+  let left = 0;
+  let right = document.documentElement.clientWidth;
+  if (box) {
+    const b = box.getBoundingClientRect();
+    const cs = getComputedStyle(box);
+    left = Math.max(left, b.left + parseFloat(cs.paddingLeft));
+    right = Math.min(right, b.right - parseFloat(cs.paddingRight));
+  }
+  const grow = (r.width * (HOVER_SCALE - 1)) / 2;
+  card.style.transformOrigin = r.left - grow < left + 4 ? "left center" : r.right + grow > right - 4 ? "right center" : "";
+}
+
 export default function TitleCard({ title, showProgress }: { title: Title; showProgress?: boolean }) {
   const { openDetails } = useApp();
   const progress = useProgressMap();
@@ -23,6 +45,8 @@ export default function TitleCard({ title, showProgress }: { title: Title; showP
       aria-label={title.title}
       onClick={() => openDetails(title)}
       onKeyDown={(e) => e.key === "Enter" && openDetails(title)}
+      onMouseEnter={growInward}
+      onFocus={growInward}
     >
       <div className="card-media">
         <Artwork id={title.id} name={title.title} src={title.backdrop} />
