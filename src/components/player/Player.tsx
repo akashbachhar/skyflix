@@ -43,28 +43,11 @@ type Menu = null | "speed" | "subs";
 
 type Props = Playback & { titleId: string; backHref: string; tracksPending?: boolean };
 
-/** Subtitles to start with: the viewer's language, else a track the file marks as default. */
-function pickSubtitle(tracks: SubtitleTrack[], prefs: { subtitleLang: string | null; subtitlesOff?: boolean }): number {
-  if (prefs.subtitlesOff) return -1;
-  if (prefs.subtitleLang) {
-    const i = tracks.findIndex((t) => t.lang === prefs.subtitleLang);
-    if (i >= 0) return i;
-  }
-  return tracks.findIndex((t) => t.default);
-}
-
-/**
- * Audio to start with (-1 = the sound inside the video itself): the viewer's last
- * language if this file has it, else the language the file marks as default.
+/*
+ * Every film starts with its main audio (the sound inside the video, which streams
+ * straight from Drive) and subtitles off. Other audio tracks are converted on the
+ * server and subtitles are fetched separately, so they load only when picked.
  */
-function pickAudio(tracks: AudioTrack[], builtIn: string | undefined, preferred: string | null | undefined, ok: (t: AudioTrack) => boolean): number {
-  if (preferred) {
-    if (preferred === builtIn) return -1;
-    const i = tracks.findIndex((t) => t.lang === preferred && ok(t));
-    if (i >= 0) return i;
-  }
-  return tracks.findIndex((t) => t.default && ok(t));
-}
 
 /* ---------- phones and tablets: turn to landscape in fullscreen ---------- */
 
@@ -389,7 +372,6 @@ export default function Player(p: Props) {
   const chooseSub = useCallback(
     (i: number) => {
       subs.select(i);
-      savePrefs({ subtitleLang: i >= 0 ? tracks[i].lang : null, subtitlesOff: i < 0 });
       showFlash("text", i >= 0 ? tracks[i].label : "Subtitles off");
     },
     [subs, tracks, showFlash],
@@ -411,10 +393,9 @@ export default function Player(p: Props) {
         v.muted = true;
       }
       setAudioSel(i);
-      savePrefs({ audioLang: i >= 0 ? audioTracks[i].lang : (video.audioLang ?? null) });
       showFlash("text", i >= 0 ? audioTracks[i].label : builtInAudio);
     },
-    [soundEl, audioTracks, builtInAudio, showFlash, video.audioLang],
+    [soundEl, audioTracks, builtInAudio, showFlash],
   );
 
   const goNext = useCallback(() => {
@@ -430,14 +411,6 @@ export default function Player(p: Props) {
     v.volume = prefs.volume;
     v.muted = prefs.muted;
     setPipSupported(typeof document !== "undefined" && "pictureInPictureEnabled" in document && document.pictureInPictureEnabled);
-    {
-      const i = pickSubtitle(tracks, prefs);
-      if (i >= 0) subs.select(i);
-    }
-    {
-      const i = pickAudio(audioTracks, video.audioLang, prefs.audioLang, canPlay);
-      if (i >= 0) window.setTimeout(() => chooseAudio(i), 0); // once the video element is ready
-    }
     poke();
     return () => window.clearTimeout(hideTimer.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -467,26 +440,6 @@ export default function Player(p: Props) {
       cancelled = true;
     };
   }, [p.tracksPending, p.video.src]);
-
-  // apply saved language choices to tracks that arrived late
-  const appliedLate = useRef(false);
-  useEffect(() => {
-    if (!embedded || appliedLate.current) return;
-    appliedLate.current = true;
-    const prefs = getPrefs();
-    const timer = window.setTimeout(() => {
-      if (subs.active < 0) {
-        const i = pickSubtitle(tracks, prefs);
-        if (i >= 0) subs.select(i);
-      }
-      if (audioSel < 0) {
-        const i = pickAudio(audioTracks, video.audioLang, prefs.audioLang, canPlay);
-        if (i >= 0) chooseAudio(i);
-      }
-    }, 0);
-    return () => window.clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [embedded]);
 
   // save progress when leaving the page or closing the tab
   useEffect(() => {

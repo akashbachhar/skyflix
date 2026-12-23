@@ -86,13 +86,9 @@ export const DEFAULT_SUB_STYLE: SubStyle = { size: 2, bg: 0.55 };
 export type PlayerPrefs = {
   volume: number;
   muted: boolean;
-  subtitleLang: string | null;
-  /** the viewer turned subtitles off themselves (so default tracks stay off) */
-  subtitlesOff?: boolean;
-  audioLang?: string | null;
   subStyle?: SubStyle;
 };
-const DEFAULT_PREFS: PlayerPrefs = { volume: 1, muted: false, subtitleLang: null };
+const DEFAULT_PREFS: PlayerPrefs = { volume: 1, muted: false };
 const prefsStore = createStore<PlayerPrefs>("skyflix:player", DEFAULT_PREFS);
 
 export const getPrefs = () => ({ ...DEFAULT_PREFS, ...prefsStore.get() });
