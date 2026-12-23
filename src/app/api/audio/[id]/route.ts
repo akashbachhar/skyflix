@@ -23,8 +23,12 @@ export async function GET(request: Request, ctx: RouteContext<"/api/audio/[id]">
   const file = await getLibraryFile(id).catch(() => undefined);
   if (!file || file.kind !== "video" || !file.size) return new Response("Not found.", { status: 404 });
 
+  const t0 = performance.now();
+  const lap: string[] = [];
+  const mark = (name: string, since: number) => lap.push(`${name};dur=${Math.round(performance.now() - since)}`);
   try {
     const [meta, cues] = await Promise.all([getMeta(id), getCues(id)]);
+    mark("layout", t0);
     const track = meta.tracks.find((t) => t.number === trackNo && t.type === "audio");
     const convert = !!track && !audioStreamType(track) && transcodable(track);
     const type = track && (convert ? "audio/aac" : audioStreamType(track));
@@ -35,10 +39,14 @@ export async function GET(request: Request, ctx: RouteContext<"/api/audio/[id]">
     }
 
     const piece = await audioPiece(`${id}:${trackNo}:${from}:${seconds}`, request.signal, async (signal) => {
+      const t1 = performance.now();
       const win = await extractAudio(driveReader(id, signal), meta, clusterIndex(meta, cues), file.size!, trackNo, from, seconds);
+      mark("read", t1);
+      const t2 = performance.now();
       if (!win.frames.length) return { body: new Uint8Array(0), start: from, end: from, priming: 0 };
       // Dolby/DTS: converted to AAC here; the encoder adds a short silent lead-in that the player trims off
       const body = convert ? await toAac(track, win.frames) : type === "audio/aac" ? adts(track, win.frames) : concat(win.frames);
+      mark("convert", t2);
       const priming = convert ? AAC_PRIMING_SAMPLES / Math.round(track.sampleRate ?? 48000) : 0;
       return { body, start: win.start, end: win.end, priming };
     });
@@ -49,6 +57,7 @@ export async function GET(request: Request, ctx: RouteContext<"/api/audio/[id]">
         "X-Start": piece.start.toFixed(3),
         "X-End": piece.end.toFixed(3),
         "Cache-Control": "public, max-age=3600, s-maxage=2592000",
+        "Server-Timing": lap.join(", "),
       },
     });
   } catch (e) {
