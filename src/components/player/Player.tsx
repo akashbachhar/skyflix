@@ -441,6 +441,21 @@ export default function Player(p: Props) {
     };
   }, [p.tracksPending, p.video.src]);
 
+  // a film whose own sound the browser can't play (e.g. only Dolby) would start silent:
+  // then, and only then, start with a converted track (the file's default first)
+  const autoAudio = useRef(false);
+  useEffect(() => {
+    if (autoAudio.current || video.audioLabel !== "No sound" || audioSel >= 0) return;
+    const ok = audioTracks.map((t, i) => [t, i] as const).filter(([t]) => canPlay(t));
+    const pick = (ok.find(([t]) => t.default) ?? ok[0])?.[1];
+    if (pick === undefined) return;
+    const timer = window.setTimeout(() => {
+      autoAudio.current = true;
+      chooseAudio(pick); // once the video element is ready
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [video.audioLabel, audioTracks, audioSel, chooseAudio]);
+
   // save progress when leaving the page or closing the tab
   useEffect(() => {
     const onHide = () => persist();
