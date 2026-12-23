@@ -8,8 +8,8 @@ import { ffmpegPath } from "./transcode";
  * which are often black or a logo). ffmpeg jumps straight to each moment with range
  * requests, so only a few MB around each frame is downloaded.
  */
-const SPOTS = [0.42, 0.58, 0.3]; // of the running time, tried in order
-const FALLBACK_SECONDS = [900, 1300, 600]; // when Drive doesn't know the length
+const SPOTS = [0.42, 0.58]; // of the running time, tried in order
+const FALLBACK_SECONDS = [900, 1300]; // when Drive doesn't know the length
 const DETAILED = 25_000; // a JPEG this big is a real scene; dark or empty shots compress far smaller
 
 export async function middleFrame(fileId: string, durationSec: number | undefined): Promise<Uint8Array | null> {
