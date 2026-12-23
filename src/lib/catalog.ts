@@ -2,6 +2,7 @@ import { DEMO_TITLES } from "./demo-data";
 import { loadDriveLibrary, type DriveLibrary, type LibraryFile } from "./library/drive-catalog";
 import type { CatalogRow, Title } from "./types";
 import { warmStills } from "./media/frame";
+import { remember, shared } from "./shared-cache";
 
 const CACHE_MS = 5 * 60_000;
 let library: { at: number; promise: Promise<DriveLibrary> } | null = null;
@@ -13,7 +14,11 @@ export function getDriveLibrary(force = false): Promise<DriveLibrary> {
   const folder = process.env.GOOGLE_DRIVE_FOLDER_ID;
   if (!folder) return Promise.reject(new Error("GOOGLE_DRIVE_FOLDER_ID is not set."));
   if (force || !library || Date.now() - library.at > CACHE_MS) {
-    const promise = loadDriveLibrary(folder);
+    // shared by all server instances, so a fresh one doesn't rescan Drive
+    const key = `library:v1:${folder}`;
+    const promise = force
+      ? loadDriveLibrary(folder).then(async (lib) => (await remember(key, CACHE_MS / 1000, lib), lib))
+      : shared(key, CACHE_MS / 1000, () => loadDriveLibrary(folder));
     library = { at: Date.now(), promise };
     // make the thumbnails now, so cards and episode lists have them when they ask
     promise.then((lib) => warmStills([...lib.files.values()].filter((f) => f.kind === "video").map((f) => f.id))).catch(() => {});

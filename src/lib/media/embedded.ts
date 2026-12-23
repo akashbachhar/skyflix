@@ -1,4 +1,5 @@
 import { getLibraryFile } from "../catalog";
+import { shared } from "../shared-cache";
 import { driveRangeBytes } from "../google/media";
 import { parseSubtitleLang } from "../library/parse";
 import type { AudioTrack, SubtitleTrack, VideoSource } from "../types";
@@ -38,13 +39,16 @@ function readOnce(fileId: string, signal?: AbortSignal): ByteReader {
   };
 }
 
+/* a file's layout (tracks, where each part of the film is) never changes; shared by all instances */
+const LAYOUT_TTL = 30 * 86_400;
+
 type Entry = { meta: Promise<MkvMeta>; cues?: Promise<CuePoint[]>; at: number };
 const cache = new Map<string, Entry>();
 
 function entry(fileId: string): Entry {
   let e = cache.get(fileId);
   if (!e) {
-    e = { meta: readMeta(driveReader(fileId)), at: Date.now() };
+    e = { meta: shared(`mkv-meta:v1:${fileId}`, LAYOUT_TTL, () => readMeta(driveReader(fileId))), at: Date.now() };
     e.meta.catch(() => cache.delete(fileId));
     cache.set(fileId, e);
     if (cache.size > 30) cache.delete(cache.keys().next().value!); // keep the cache small
@@ -56,7 +60,7 @@ export const getMeta = (fileId: string) => entry(fileId).meta;
 
 export function getCues(fileId: string): Promise<CuePoint[]> {
   const e = entry(fileId);
-  e.cues ??= e.meta.then((m) => readCues(driveReader(fileId), m));
+  e.cues ??= shared(`mkv-cues:v1:${fileId}`, LAYOUT_TTL, () => e.meta.then((m) => readCues(driveReader(fileId), m)));
   e.cues.catch(() => (e.cues = undefined));
   return e.cues;
 }
