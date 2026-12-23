@@ -48,7 +48,7 @@ export async function GET(request: Request, ctx: RouteContext<"/api/audio/[id]">
         "X-Priming": piece.priming.toFixed(6),
         "X-Start": piece.start.toFixed(3),
         "X-End": piece.end.toFixed(3),
-        "Cache-Control": "private, max-age=3600",
+        "Cache-Control": "public, max-age=3600, s-maxage=2592000",
       },
     });
   } catch (e) {

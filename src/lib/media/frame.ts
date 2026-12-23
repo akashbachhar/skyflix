@@ -8,16 +8,21 @@ import { ffmpegPath } from "./transcode";
  * which are often black or a logo). ffmpeg jumps straight to each moment with range
  * requests, so only a few MB around each frame is downloaded.
  */
-const SPOTS = [0.35, 0.5, 0.62]; // of the running time
-const FALLBACK_SECONDS = [600, 900, 1200]; // when Drive doesn't know the length
+const SPOTS = [0.42, 0.58, 0.3]; // of the running time, tried in order
+const FALLBACK_SECONDS = [900, 1300, 600]; // when Drive doesn't know the length
+const DETAILED = 25_000; // a JPEG this big is a real scene; dark or empty shots compress far smaller
 
 export async function middleFrame(fileId: string, durationSec: number | undefined): Promise<Uint8Array | null> {
   const times = durationSec && durationSec > 60 ? SPOTS.map((f) => durationSec * f) : FALLBACK_SECONDS;
   const token = await getAccessToken();
-  const frames = await Promise.all(times.map((t) => queued(() => grab(fileId, token, t).catch(() => null))));
-  // the most detailed picture compresses worst: a dark or empty shot makes a small JPEG
-  const best = frames.filter((f): f is Uint8Array => !!f && f.length > 4000).sort((a, b) => b.length - a.length)[0];
-  return best ?? null;
+  let best: Uint8Array | null = null;
+  // one frame is usually enough; look further only when it is dark or empty
+  for (const t of times) {
+    const f = await queued(() => grab(fileId, token, t).catch(() => null));
+    if (f && f.length > 4000 && (!best || f.length > best.length)) best = f;
+    if (best && best.length >= DETAILED) break;
+  }
+  return best;
 }
 
 function grab(fileId: string, token: string, at: number): Promise<Uint8Array> {
@@ -37,7 +42,7 @@ function grab(fileId: string, token: string, at: number): Promise<Uint8Array> {
       { stdio: ["ignore", "pipe", "pipe"] },
     );
     const out: Buffer[] = [];
-    const timer = setTimeout(() => ff.kill("SIGKILL"), 40_000);
+    const timer = setTimeout(() => ff.kill("SIGKILL"), 25_000);
     ff.stdout.on("data", (d: Buffer) => out.push(d));
     ff.stderr.resume(); // errors can contain the request URL; not logged
     ff.on("error", (e) => {
@@ -53,11 +58,11 @@ function grab(fileId: string, token: string, at: number): Promise<Uint8Array> {
   });
 }
 
-/* at most two ffmpeg runs at once: a page of episodes asks for many stills together */
+/* at most three ffmpeg runs at once: a page of episodes asks for many stills together */
 let running = 0;
 const waiting: (() => void)[] = [];
 async function queued<T>(job: () => Promise<T>): Promise<T> {
-  if (running >= 2) await new Promise<void>((r) => waiting.push(r));
+  if (running >= 3) await new Promise<void>((r) => waiting.push(r));
   running++;
   try {
     return await job();
@@ -92,5 +97,7 @@ export function getStill(id: string): Promise<Uint8Array<ArrayBuffer> | null> {
 
 /** Starts making stills in the background (e.g. right after the library is read). */
 export function warmStills(ids: string[]) {
+  // on Vercel each server instance is short-lived, and the CDN keeps finished stills instead
+  if (process.env.VERCEL) return;
   for (const id of ids) getStill(id).catch(() => {});
 }

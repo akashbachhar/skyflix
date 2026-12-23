@@ -34,7 +34,7 @@ export async function GET(request: Request, ctx: RouteContext<"/api/subtitles/[i
   }
   try {
     return new Response(await vtt, {
-      headers: { "Content-Type": "text/vtt; charset=utf-8", "Cache-Control": "private, max-age=86400" },
+      headers: { "Content-Type": "text/vtt; charset=utf-8", "Cache-Control": "public, max-age=86400, s-maxage=2592000" },
     });
   } catch (e) {
     return new Response(e instanceof Error ? e.message : "Couldn't read subtitles.", { status: 502 });
