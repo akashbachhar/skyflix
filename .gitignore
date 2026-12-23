@@ -42,3 +42,7 @@ next-env.d.ts
 
 # google service account key
 service-account*.json
+
+# scratch files
+*.tmp
+*.tmp.json
